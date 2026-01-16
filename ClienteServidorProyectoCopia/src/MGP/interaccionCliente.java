@@ -1,0 +1,155 @@
+package MGP;
+
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.ObjectOutputStream;
+import java.io.OutputStream;
+import java.net.Socket;
+
+public class interaccionCliente extends Thread{
+	
+	Socket sCliente;
+	String nombre;
+	String apellido;
+	String DNI;
+	String[] usuariosRegistrados;
+	boolean usuarioValido = false;
+	int  numeroCliente;
+	boolean bucleOperaciones = true;
+	float dinero;
+	String operacionDeseada = "0";
+	Cuentas cuenta;
+	opcionesEIdentificacion identificador;
+	DataOutputStream flujo_salida;
+	DataInputStream flujo_entrada;
+	boolean existeDNI;
+	public interaccionCliente(Socket sCliente, int numeroCliente, Cuentas cuenta, opcionesEIdentificacion identificador, DataInputStream flujo_entrada, DataOutputStream flujo_salida) {
+		this.sCliente = sCliente;
+		this.numeroCliente = numeroCliente;
+		this.cuenta = cuenta;
+		this.identificador = identificador;
+		this.flujo_entrada = flujo_entrada;
+		this.flujo_salida = flujo_salida;
+	}
+	
+	public void run() {
+		try {
+			existeDNI = cuenta.ComprobarDNI(flujo_entrada.readUTF());
+			if(existeDNI == true){
+				identificador.setIdentificado(true);
+			
+				flujo_salida.writeUTF( "Bienvenido Sra./Sr." + cuenta.getNombre() + " " + cuenta.getApellido());
+				
+				//Creamos el flujo para enviar un objeto (no se usa dataOutputStream)
+				ObjectOutputStream outObjeto = new ObjectOutputStream(sCliente.getOutputStream());
+				/*Pasamos el objeto al cliente para poder realizar las operaciones necesarias*/
+				outObjeto.writeObject(cuenta);
+				outObjeto.writeObject(identificador);
+				if(identificador.getIdentificado() == true) {
+					
+					flujo_salida.writeUTF( "Bienvenido de vuelta ¿Qué operación desea hacer?"
+							+ "\n1. Consultar saldo "
+							+ "\n2. Depositar dinero "
+							+ "\n3. Sacar dinero "
+							+ "\n4. Desconectar");
+					//Vemos que operación desea el cliente
+					operacionDeseada = flujo_entrada.readUTF();
+					
+	//				System.out.println("El cliente" + numeroCliente +" ha decidido la operación número " + operacionDeseada);
+					while(!operacionDeseada.equals("4")){
+						
+						
+						
+						switch (operacionDeseada) { 
+					    case "1":
+					    	//Rescatamos el saldo del cliente
+					    	flujo_salida.writeUTF("Su saldo actual es de " + cuenta.getSaldoActual());
+					    	/*Como redondeo a la hora de sacar y meter dinero, no es necesario
+					    	 * que redondee a la hora de sacarlo, porque siempre habrá un número
+					    	 * con dos decimales (siempre y cuando el número inicial no tenga más
+					    	 * de dos decimales
+					    	 */
+					    	break;
+					    case "2":
+					    	//Preguntamos cuando dinero deesa depositar
+					    	flujo_salida.writeUTF("¿Cuánto dinero desea depositar?");
+					    	dinero = flujo_entrada.readFloat();
+					    	System.out.println("Ha introducido " + dinero);
+	
+					    	if(dinero <= 0.00) { //¿El dinero introducido es menor que 0?
+					    		flujo_salida.writeUTF("No puede meter dígitos negativos");
+					    	}
+					    	else {
+					    		//Si no, se añade
+					    		cuenta.setSaldoActual((float)(Math.round(dinero * 100d) / 100d)); //Redondeo a dos decimales
+					    		flujo_salida.writeUTF("Saldo añadido, su saldo actual es de " + cuenta.getSaldoActual());
+					    	}
+					     break; 
+					    case "3" :
+					    	//Preguntamos cuando dinero deesa retirar
+					    	flujo_salida.writeUTF("¿Cuánto dinero desea retirar?");
+					    	dinero = flujo_entrada.readFloat();
+					    	System.out.println("Ha introducido " + dinero);
+	
+					    	if(dinero <= 0.00) { //¿El dinero introducido es menor de 0?
+					    		flujo_salida.writeUTF("No puede meter dígitos negativos");
+					    	}
+					    	else if(cuenta.getSaldoActual() < dinero) { //¿Intenta retirar más dinero del que tiene?
+					    		flujo_salida.writeUTF("No dispone de ese saldo, su saldo actual es de " + cuenta.getSaldoActual());
+					    	}
+					    	else {
+					    		//Si todo correcto, restamos el dinero del cliente
+					    		cuenta.setSaldoActual((float)(Math.round(-dinero * 100d) / 100d)); //Redondeo a dos decimales
+					    		flujo_salida.writeUTF("Saldo retirado, su saldo actual es de " + cuenta.getSaldoActual());
+					    	}
+					     break;
+					    case "4" : //Si solicita desconexión
+					    	identificador.setIdentificado(false);
+					    	flujo_salida.writeUTF( "Gracias por contactarnos, un saludo, hasta la próxima.");
+					    	break;
+					    default:  //En cualquier otro caso
+					    	/*Uso strings, porque en caso de Ints, al introducir un carácter no válido
+					    	 * (Como ocurre con el dinero al depositar o retirar) saltaría una NumberFormatException 
+					    	 * exception, desconectando el servidor, por lo que creo que es mejor que, en caso de meter un
+					    	 * carácter no válido, sencillamente avise comprobando el String 
+					    	 */
+					    	flujo_salida.writeUTF( "Carácter no válido");
+					    	break;
+					  }
+						if(!operacionDeseada.equals("4")) { //Si no quiere desconectar
+							//Preguntamos si desea mas operaciones
+							flujo_salida.writeUTF( "¿Desea más operaciones?"
+									+ "\n1. Consultar saldo"
+									+ "\n2. Depositar dinero"
+									+ "\n3. Sacar dinero"
+									+ "\n4. Desconectar");
+							operacionDeseada = flujo_entrada.readUTF();
+						}
+					}
+					
+					System.out.println("Cerrando el cliente " + numeroCliente);
+					//Cerramos el cliente
+					sCliente.close();
+				}else { //Si el usuario no esta registrado
+					flujo_salida.writeUTF( "Lamento decirle que no se ha encontrado el identificador, procedemos a desconexión");
+					//Cerramos la conexión del cliente
+					sCliente.close();
+				}
+			}
+			else {
+				flujo_salida.writeUTF( "Usuario no reconocido, procediendo a desconexión");
+				sCliente.close();
+			}
+			
+		} 
+		catch (IOException e) {
+
+			//e.printStackTrace();
+			System.err.println("Se ha intentado leer cuando no se habia escrito");
+		}
+		
+		
+	}
+}
